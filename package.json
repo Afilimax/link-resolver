@@ -1,0 +1,57 @@
+{
+  "name": "@afilimax/link-resolver",
+  "version": "0.1.0",
+  "description": "Resolve links encurtados e domínios próprios de afiliados seguindo redirects, com limites e proteção contra SSRF.",
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/*",
+    "!/**/__tests__"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "format": "prettier --write \"src/**/*.ts\" \"__tests__/**/*.ts\"",
+    "lint": "eslint \"src/**/*.ts\" --fix",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:cov": "vitest run --coverage"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "afilimax",
+    "link resolver",
+    "url shortener",
+    "redirect",
+    "ssrf"
+  ],
+  "author": "Marcuth",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "@vitest/coverage-v8": "^5.1.0",
+    "eslint": "^10.0.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.5",
+    "eslint-plugin-unused-imports": "^4.4.1",
+    "prettier": "^3.8.1",
+    "prettier-plugin-sort-imports": "^1.8.10",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^5.1.0"
+  },
+  "homepage": "https://afilimax.net",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Afilimax/link-resolver.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Afilimax/link-resolver/issues"
+  }
+}
