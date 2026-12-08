@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 
-import { REDIRECT_HOSTS, isPrivateAddress, isRedirectHost } from "../src"
+import {
+    REDIRECT_HOSTS,
+    STORE_HOSTS,
+    TRACKER_HOSTS,
+    isPrivateAddress,
+    isRedirectHost,
+    isStoreHost,
+    isTrackerHost,
+} from "../src"
 import { extractHtmlRedirect } from "../src/html-redirect.util"
 
 describe("isPrivateAddress", () => {
@@ -59,13 +67,14 @@ describe("isPrivateAddress", () => {
 
 describe("isRedirectHost", () => {
     it("reconhece encurtadores e domínios próprios (host exato ou subdomínio)", () => {
-        expect(isRedirectHost("https://amzn.to/3Vq840u")).toBe(true)
+        expect(isRedirectHost("https://cutt.ly/nw2mLlOE")).toBe(true)
         expect(isRedirectHost("https://ofertou.ai/jIiwP")).toBe(true)
         expect(isRedirectHost(new URL("https://www.cutt.ly/abc"))).toBe(true)
         expect(isRedirectHost("https://eioferta.com.br/b94788-jer-Terabyte")).toBe(true)
     })
 
     it("não confunde lojas finais, domínios parecidos ou entradas inválidas", () => {
+        expect(isRedirectHost("https://amzn.to/3Vq840u")).toBe(false) // link de loja não é encurtador de grupo
         expect(isRedirectHost("https://www.amazon.com.br/dp/B0")).toBe(false)
         expect(isRedirectHost("https://www.mercadolivre.com.br/produto")).toBe(false)
         expect(isRedirectHost("https://evil-amzn.to/x")).toBe(false)
@@ -74,8 +83,18 @@ describe("isRedirectHost", () => {
         expect(isRedirectHost("https://exemplo.com/x", ["exemplo.com"])).toBe(true)
     })
 
+    it("isStoreHost e isTrackerHost", () => {
+        expect(isStoreHost("https://s.shopee.com.br/x")).toBe(true)
+        expect(isStoreHost("https://br.shein.com/p")).toBe(true)
+        expect(isStoreHost("https://amzn.to.evil.example/x")).toBe(false)
+        expect(isStoreHost("não é url")).toBe(false)
+        expect(isTrackerHost("https://www.awin1.com/cread.php")).toBe(true)
+        expect(isTrackerHost("https://redirect.viglink.com/?u=x")).toBe(true)
+        expect(isTrackerHost("https://www.kabum.com.br/")).toBe(false)
+    })
+
     it("lista só hostnames em minúsculas, sem esquema nem caminho", () => {
-        for (const host of REDIRECT_HOSTS) expect(host).toMatch(/^[a-z0-9.-]+$/)
+        for (const host of [...REDIRECT_HOSTS, ...TRACKER_HOSTS, ...STORE_HOSTS]) expect(host).toMatch(/^[a-z0-9.-]+$/)
     })
 })
 

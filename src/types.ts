@@ -11,7 +11,7 @@ export type LinkResolverErrorCode =
 export type ChainHop = {
     /** URL requisitada neste passo. */
     url: string
-    /** Status HTTP recebido; null quando a requisição não chegou a ser feita (ex.: parou antes por `stopWhen`). */
+    /** Status HTTP recebido; null quando a requisição não chegou a ser feita (loja, host fora das listas ou `stopWhen`). */
     status: number | null
     /** Como o próximo passo foi descoberto: cabeçalho Location, HTML (meta refresh/JS) ou passo final. */
     via: "http" | "html" | "final"
@@ -20,8 +20,14 @@ export type ChainHop = {
 export type ResolvedLink = {
     originalUrl: string
     finalUrl: string
-    /** Status HTTP do passo final; null quando parou por `stopWhen` sem requisitar o destino. */
+    /** Status HTTP do passo final; null quando o destino não foi requisitado (loja, host fora das listas ou `stopWhen`). */
     status: number | null
+    /**
+     * Por que a resolução terminou: "end" (host resolvível respondeu sem redirecionar), "store" (chegou a uma loja
+     * conhecida, não requisitada), "unlisted" (host que não é encurtador/rastreador conhecido, não requisitado) ou
+     * "custom" (`stopWhen`).
+     */
+    stoppedAt: "end" | "store" | "unlisted" | "custom"
     /** Quantidade de redirecionamentos seguidos. */
     redirects: number
     chain: ChainHop[]
@@ -38,7 +44,11 @@ export type LinkResolverOptions = {
     totalTimeoutMs?: number
     /** Segue meta refresh e redirecionamentos JavaScript de páginas intersticiais minúsculas (padrão: true). */
     followHtmlRedirects?: boolean
-    /** Interrompe sem requisitar o URL quando o predicado retorna true (ex.: já chegou na loja final). */
+    /** Hosts adicionais a resolver (encurtadores/domínios próprios de grupos), além de `REDIRECT_HOSTS`. */
+    extraHosts?: string[]
+    /** Rastreadores adicionais atravessados no meio da cadeia, além de `TRACKER_HOSTS`. */
+    extraTrackerHosts?: string[]
+    /** Interrompe sem requisitar o URL quando o predicado retorna true (além de lojas e hosts desconhecidos). */
     stopWhen?: (url: URL) => boolean
     /** Portas permitidas (padrão: 80 e 443). */
     allowedPorts?: number[]

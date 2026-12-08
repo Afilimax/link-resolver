@@ -5,7 +5,9 @@
 
 # @afilimax/link-resolver
 
-Biblioteca TypeScript, sem dependências, que resolve links encurtados e domínios próprios de afiliados (`amzn.to`, `meli.la`, `ofertou.ai`, `eioferta.com.br`, `cutt.ly`...) seguindo os redirecionamentos até a página de destino. Foi desenhada para links vindos de canais públicos, então trata o link como **entrada não confiável**: limita redirecionamentos e tempo, e bloqueia destinos internos (SSRF).
+Biblioteca TypeScript, sem dependências, que resolve **encurtadores conhecidos** (`bit.ly`, `cutt.ly`, `tidd.ly`, `is.gd`, `tinyurl.com`...) e **domínios próprios de grupos de ofertas** (`ofertou.ai`, `eioferta.com.br`, `compre.vc`, `lmdee.link`...) seguindo os redirecionamentos até chegar à loja. **Ao chegar a um link de loja (Amazon, Mercado Livre, Shopee, Shein, AliExpress, Magalu, KaBuM...) ela para**, sem requisitar nem seguir os redirecionamentos da própria loja, e devolve o URL da loja exatamente como veio, com os parâmetros de afiliado. Links de loja já fornecidos (`amzn.to`, `meli.la`, `s.shopee.com.br`...) voltam intactos, sem nenhuma requisição.
+
+Os links vêm de canais públicos, então a entrada é tratada como **não confiável**: limita redirecionamentos e tempo, requisita só hosts de listas conhecidas e bloqueia destinos internos (SSRF).
 
 ## Instalação
 
@@ -22,27 +24,17 @@ import { resolveLink } from "@afilimax/link-resolver"
 
 const result = await resolveLink("https://amzn.to/3Vq840u")
 
-result.finalUrl // "https://www.amazon.com.br/Monitor-.../dp/B088L3TM7X?..."
-result.status // 200
-result.redirects // 1
-result.chain // [{ url, status: 301, via: "http" }, { url, status: 200, via: "final" }]
+result.finalUrl // "https://www.kabum.com.br/produto/520724/...?aw_affid=...&awc=..."
+result.stoppedAt // "store"  (também: "end" | "unlisted" | "custom")
+result.redirects // 3
+result.chain // [{ url: "https://cutt.ly/...", status: 301, via: "http" }, { url: "https://www.awin1.com/...", ... }, { url: <loja>, status: null, via: "final" }]
 ```
+
+O que é requisitado: apenas `REDIRECT_HOSTS` (encurtadores e domínios de grupos) e `TRACKER_HOSTS` (redes de afiliados no meio da cadeia, como `awin1.com`). Qualquer outro host termina a resolução sem requisição: `stoppedAt: "store"` para lojas conhecidas (`STORE_HOSTS`) e `"unlisted"` para hosts desconhecidos.
 
 `resolveLink` lança `LinkResolverError` quando falha; o erro traz `code` e a cadeia já percorrida em `chain`. Para não lançar, use `tryResolveLink` (retorna `{ ok, result | error }`). Para vários links, `resolveLinks(urls, { concurrency })`. Para fixar as opções, `createLinkResolver(options)`.
 
-Para resolver só o que precisa, `isRedirectHost(url)` informa se o domínio é um encurtador/domínio de afiliado conhecido (`REDIRECT_HOSTS`):
-
-```typescript
-import { isRedirectHost, resolveLink } from "@afilimax/link-resolver"
-
-const url = isRedirectHost(link) ? (await resolveLink(link)).finalUrl : link
-```
-
-Use `stopWhen` para não requisitar a página da loja quando o destino já é conhecido:
-
-```typescript
-await resolveLink(link, { stopWhen: (url) => url.hostname.endsWith("amazon.com.br") })
-```
+Domínio novo de um grupo ou encurtador? Adicione sem esperar uma versão: `resolveLink(link, { extraHosts: ["meugrupo.link"] })` (e `extraTrackerHosts` para redes de afiliados). `isRedirectHost`, `isTrackerHost` e `isStoreHost` expõem as mesmas listas.
 
 ## Opções
 
@@ -52,7 +44,9 @@ await resolveLink(link, { stopWhen: (url) => url.hostname.endsWith("amazon.com.b
 | `timeoutMs`            | `8000`       | Tempo máximo de cada requisição.                                                   |
 | `totalTimeoutMs`       | `20000`      | Tempo máximo da resolução inteira.                                                 |
 | `followHtmlRedirects`  | `true`       | Segue `meta refresh` e JavaScript de páginas intersticiais minúsculas.             |
-| `stopWhen`             | —            | Para sem requisitar o URL quando retorna `true`.                                   |
+| `extraHosts`           | `[]`         | Encurtadores/domínios de grupos adicionais a resolver.                             |
+| `extraTrackerHosts`    | `[]`         | Rastreadores adicionais atravessados no meio da cadeia.                            |
+| `stopWhen`             | —            | Para sem requisitar o URL quando retorna `true` (`stoppedAt: "custom"`).          |
 | `allowedPorts`         | `[80, 443]`  | Portas permitidas.                                                                 |
 | `allowPrivateNetworks` | `false`      | Libera loopback/redes privadas. Mantenha `false` em produção.                      |
 | `userAgent`            | identificado | User-Agent enviado.                                                                |
@@ -71,10 +65,11 @@ await resolveLink(link, { stopWhen: (url) => url.hostname.endsWith("amazon.com.b
 
 ## Limitações
 
-- Não executa JavaScript de verdade: páginas que exigem navegador (anti-bot, redirecionamento por script complexo) param na página intermediária. Páginas que ricocheteiam por HTML e voltam a si mesmas (ex.: Mercado Livre, que depende de cookie) retornam a própria página.
-- Links expirados podem levar a páginas genéricas da loja ou a erro 404/403; o resultado traz o `status` do destino para você decidir.
-- Faz requisições `GET` ao link (a contagem de clique do encurtador/afiliado pode ser registrada).
-- Domínios novos de afiliados fora de `REDIRECT_HOSTS` continuam resolvendo com `resolveLink`; a lista só serve para `isRedirectHost`.
+- Só resolve hosts das listas (`REDIRECT_HOSTS`, `TRACKER_HOSTS`, `extraHosts`). Domínio de grupo novo não listado termina com `stoppedAt: "unlisted"` até ser adicionado. As listas vêm das amostras de dois canais e são curadas, não exaustivas.
+- Não executa JavaScript: encurtadores que mostram página intermediária com contagem/anúncio (nas amostras, `l1nk.dev` → `encurtador.dev`) e domínios expirados ou estacionados (`ofertou.xyz`, `lmdee.link`, `compre.vc`, `afiliadoflow.com.br` responderam 200/404 sem redirecionar) param na página que responderam.
+- Alguns encurtadores levam a páginas que não são de loja (ex.: `bit.ly`/`qrco.de` para a App Store); o resultado é o último host requisitado antes de um host fora das listas.
+- Faz `GET` nos encurtadores/rastreadores (a contagem de clique pode ser registrada); nas lojas não faz requisição.
+- Links expirados podem levar a páginas genéricas da loja, que não são requisitadas; o `finalUrl` é o que o encurtador entregou.
 
 ## Licença
 

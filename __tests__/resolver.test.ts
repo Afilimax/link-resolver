@@ -32,7 +32,7 @@ const html = (body: string, status = 200): Handler => {
 
 // Aponta qualquer nome ".test" para o servidor local.
 const local = { allowPrivateNetworks: true, allowedPorts: [0], resolveHost: async () => ["127.0.0.1"] }
-const opts = () => ({ ...local, allowedPorts: [port] })
+const opts = () => ({ ...local, allowedPorts: [port], extraHosts: ["test"] })
 
 beforeAll(async () => {
     server = http.createServer((req, res) => {
@@ -115,10 +115,19 @@ describe("resolveLink — cadeias de redirecionamento", () => {
         expect((await resolveLink(`${base}/js`, { ...opts(), followHtmlRedirects: false })).finalUrl).toBe(`${base}/js`)
     })
 
-    it("lê no máximo uma parte do HTML de páginas enormes", async () => {
+    it("lê no máximo 64 KB do HTML de páginas enormes, sem guardar além do limite", async () => {
         routes["/enorme"] = html("y".repeat(200_000))
+        const spy = vi.spyOn(Buffer, "concat")
 
-        expect((await resolveLink(`${base}/enorme`, opts())).finalUrl).toBe(`${base}/enorme`)
+        try {
+            expect((await resolveLink(`${base}/enorme`, opts())).finalUrl).toBe(`${base}/enorme`)
+
+            const kept = (spy.mock.calls[0][0] as Buffer[]).reduce((total, chunk) => total + chunk.length, 0)
+
+            expect(kept).toBeLessThanOrEqual(65536)
+        } finally {
+            spy.mockRestore()
+        }
     })
 
     it("stopWhen interrompe sem requisitar o destino", async () => {
@@ -255,7 +264,11 @@ describe("resolveLink — limites e erros", () => {
         const closedPort = (closed.address() as AddressInfo).port
         closed.close()
         await expectError(
-            resolveLink(`http://short.test:${closedPort}/`, { ...local, allowedPorts: [closedPort] }),
+            resolveLink(`http://short.test:${closedPort}/`, {
+                ...local,
+                allowedPorts: [closedPort],
+                extraHosts: ["test"],
+            }),
             "NETWORK_ERROR",
         )
     })
@@ -305,6 +318,7 @@ describe("resolveLink — proteção contra SSRF", () => {
         for (const addresses of [["127.0.0.1"], ["8.8.8.8", "10.0.0.1"], ["::1"], ["169.254.169.254"]]) {
             const error = await resolveLink(`http://evil.test:${port}/x`, {
                 allowedPorts: [port],
+                extraHosts: ["test"],
                 resolveHost: async () => addresses,
             }).catch((e) => e)
 
@@ -324,26 +338,12 @@ describe("resolveLink — proteção contra SSRF", () => {
         }).catch((e) => e)
         const viaDns = await resolveLink(`http://publico.test:${port}/ssrf2`, {
             allowedPorts: [port],
+            extraHosts: ["test"],
             resolveHost: async (host) => (host === "publico.test" ? ["127.0.0.1"] : ["127.0.0.1"]),
         }).catch((e) => e)
 
         expect(direct.code).toBe("BLOCKED_HOST")
         expect(viaDns.code).toBe("BLOCKED_HOST")
-    })
-
-    it("bloqueia redirecionamento de host público para destino interno resolvido depois (rebinding)", async () => {
-        let calls = 0
-        routes["/rebind"] = redirect(`http://rebind.test:${port}/segredo`)
-
-        const error = await resolveLink(`http://rebind.test:${port}/rebind`, {
-            allowedPorts: [port],
-            // 1º lookup "público" (aponta ao servidor local só para o teste), depois privado.
-            resolveHost: async () => (calls++ === 0 ? ["93.184.216.34"] : ["127.0.0.1"]),
-            timeoutMs: 500,
-        }).catch((e) => e)
-
-        // O primeiro endereço público não é alcançável no teste: o que importa é nunca chegar a 127.0.0.1.
-        expect(["NETWORK_ERROR", "TIMEOUT", "BLOCKED_HOST"]).toContain(error.code)
     })
 })
 
@@ -357,6 +357,14 @@ describe("DNS e lookup protegido", () => {
                 resolve(args),
             ),
         )
+
+    it("valida o IP a cada conexão (rebinding): a 1ª resposta pública não vale para a 2ª", async () => {
+        let calls = 0
+        const lookup = createGuardedLookup(settings(async () => (calls++ === 0 ? ["93.184.216.34"] : ["127.0.0.1"])))
+
+        expect(await run(lookup, false)).toEqual([null, "93.184.216.34", 4])
+        expect(((await run(lookup, false))[0] as LinkResolverError).code).toBe("BLOCKED_HOST")
+    })
 
     it("devolve um endereço ou a lista conforme a opção `all`", async () => {
         const lookup = createGuardedLookup(settings(async () => ["8.8.8.8", "2606:4700::1111"]))
@@ -385,6 +393,7 @@ describe("DNS e lookup protegido", () => {
         try {
             routes["/dns"] = html("ok")
             const result = await resolveLink(`http://dns.test:${port}/dns`, {
+                extraHosts: ["test"],
                 allowPrivateNetworks: true,
                 allowedPorts: [port],
             })
@@ -394,5 +403,110 @@ describe("DNS e lookup protegido", () => {
         } finally {
             spy.mockRestore()
         }
+    })
+})
+
+describe("resolveLink — só encurtadores/domínios de grupos; para nas lojas", () => {
+    const never = { resolveHost: async () => Promise.reject(new Error("não deveria resolver DNS")) }
+
+    it.each([
+        "https://amzn.to/3Vq840u",
+        "https://link.amazon/xyz",
+        "https://www.amazon.com.br/dp/B0?tag=afiliado-20&linkCode=ll1",
+        "https://mercadolivre.com/sec/22zW5HR",
+        "https://meli.la/1uVkoSZ",
+        "https://www.mercadolivre.com.br/social/cmdias?matt_word=x&matt_tool=1",
+        "https://s.click.aliexpress.com/e/_DFW1Mah",
+        "https://pt.aliexpress.com/item/1005006529850086.html?aff_fcid=abc",
+        "https://s.shopee.com.br/20ZfjIhvHR",
+        "https://shope.ee/3pzwq5eCPo",
+        "https://br.shp.ee/abc",
+        "https://onelink.shein.com/16/abc",
+        "https://br.shein.com/p-1.html?src_identifier=x",
+        "https://divulgador.magalu.com/TBtfg7pz",
+        "https://magazineluiza.onelink.me/589508454/pjy8tub0",
+        "https://www.kabum.com.br/produto/1?aw_affid=1&awc=2_3_4",
+    ])("não requisita nem altera links de loja: %s", async (url) => {
+        const result = await resolveLink(url, never)
+
+        expect(result).toMatchObject({ finalUrl: new URL(url).href, status: null, stoppedAt: "store", redirects: 0 })
+        expect(result.chain).toEqual([{ url: new URL(url).href, status: null, via: "final" }])
+    })
+
+    it("resolve encurtador e para na loja preservando URL e parâmetros de afiliado", async () => {
+        const store = `http://www.kabum.com.br:${port}/produto/520724/placa?aw_affid=1476438&awc=17729_17_c060&utm=x%20y`
+
+        routes["/enc"] = redirect(store, 301)
+
+        const result = await resolveLink(`${base}/enc`, opts())
+
+        expect(result).toMatchObject({ finalUrl: store, status: null, stoppedAt: "store", redirects: 1 })
+        expect(result.chain.map((hop) => [hop.status, hop.via])).toEqual([
+            [301, "http"],
+            [null, "final"],
+        ])
+    })
+
+    it("atravessa rastreadores de afiliado (cutt.ly → awin1 → loja) e para na loja", async () => {
+        const store = `http://www.kabum.com.br:${port}/produto/1?aw=1`
+
+        routes["/cutt"] = redirect(`http://www.awin1.com:${port}/cread.php?awinmid=1&ued=x`)
+        routes["/cread.php"] = redirect(store)
+
+        const result = await resolveLink(`${base}/cutt`, opts())
+
+        expect(result).toMatchObject({ finalUrl: store, stoppedAt: "store", redirects: 2 })
+        expect(result.chain.map((hop) => new URL(hop.url).hostname)).toEqual([
+            "short.test",
+            "www.awin1.com",
+            "www.kabum.com.br",
+        ])
+    })
+
+    it("não segue redirecionamentos da própria loja, mesmo que respondam", async () => {
+        let storeHits = 0
+        routes["/loja-redir"] = () => void storeHits++
+        routes["/para-loja"] = redirect(`http://www.amazon.com.br:${port}/loja-redir`)
+
+        const result = await resolveLink(`${base}/para-loja`, opts())
+
+        expect(result.stoppedAt).toBe("store")
+        expect(storeHits).toBe(0)
+    })
+
+    it("host desconhecido (nem encurtador, nem rastreador, nem loja) termina sem requisição", async () => {
+        routes["/desc"] = redirect(`http://desconhecido.example:${port}/p?x=1`)
+
+        const result = await resolveLink(`${base}/desc`, opts())
+
+        expect(result).toMatchObject({
+            finalUrl: `http://desconhecido.example:${port}/p?x=1`,
+            stoppedAt: "unlisted",
+            status: null,
+        })
+        expect(await resolveLink("https://amzn.to.evil.example/x", never)).toMatchObject({ stoppedAt: "unlisted" })
+        expect(await resolveLink("https://evil-amzn.to/x", never)).toMatchObject({ stoppedAt: "unlisted" })
+    })
+
+    it("extraHosts e extraTrackerHosts ampliam o que é resolvido", async () => {
+        routes["/ponte-x"] = redirect(`http://track.exemplo.net:${port}/t`)
+        routes["/t"] = redirect(`http://www.amazon.com.br:${port}/dp/B0`)
+
+        const sem = await resolveLink(`${base}/ponte-x`, { ...local, allowedPorts: [port], extraHosts: ["short.test"] })
+        const com = await resolveLink(`${base}/ponte-x`, {
+            ...local,
+            allowedPorts: [port],
+            extraHosts: ["short.test"],
+            extraTrackerHosts: ["exemplo.net"],
+        })
+
+        expect(sem).toMatchObject({ stoppedAt: "unlisted", redirects: 1 })
+        expect(com).toMatchObject({ stoppedAt: "store", redirects: 2 })
+    })
+
+    it("stopWhen personalizado tem precedência", async () => {
+        const result = await resolveLink(`${base}/ok`, { ...opts(), stopWhen: (url) => url.pathname === "/ok" })
+
+        expect(result).toMatchObject({ stoppedAt: "custom", status: null })
     })
 })

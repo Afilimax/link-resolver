@@ -3,6 +3,7 @@ import dns from "node:dns/promises"
 import { isIP } from "node:net"
 import https from "node:https"
 
+import { REDIRECT_HOSTS, TRACKER_HOSTS, isRedirectHost, isStoreHost, isTrackerHost } from "./known-hosts"
 import { ChainHop, LinkResolverOptions, ResolveHost, ResolveOutcome, ResolvedLink } from "./types"
 import { extractHtmlRedirect, MAX_SCRIPT_REDIRECT_BODY } from "./html-redirect.util"
 import { isPrivateAddress } from "./ip.util"
@@ -27,6 +28,8 @@ const withDefaults = (options: LinkResolverOptions): Settings => ({
     timeoutMs: options.timeoutMs ?? 8000,
     totalTimeoutMs: options.totalTimeoutMs ?? 20000,
     followHtmlRedirects: options.followHtmlRedirects ?? true,
+    extraHosts: options.extraHosts ?? [],
+    extraTrackerHosts: options.extraTrackerHosts ?? [],
     stopWhen: options.stopWhen,
     allowedPorts: options.allowedPorts ?? [80, 443],
     allowPrivateNetworks: options.allowPrivateNetworks ?? false,
@@ -122,7 +125,10 @@ function requestHop(url: URL, settings: Settings, signal: AbortSignal): Promise<
                 let size = 0
 
                 response.on("data", (chunk: Buffer) => {
-                    chunks.push(chunk)
+                    const room = MAX_HTML_BYTES - size
+
+                    // Nunca guarda além do limite, mesmo que o chunk recebido seja maior.
+                    chunks.push(chunk.length > room ? chunk.subarray(0, room) : chunk)
                     size += chunk.length
 
                     if (size > MAX_HTML_BYTES) response.destroy()
@@ -159,8 +165,20 @@ function parseUrl(raw: string, base?: string): URL {
     }
 }
 
+function stopReason(url: URL, settings: Settings): "store" | "unlisted" | "custom" | null {
+    if (settings.stopWhen?.(url)) return "custom"
+
+    if (isStoreHost(url)) return "store"
+
+    const resolvable =
+        isRedirectHost(url, [...REDIRECT_HOSTS, ...settings.extraHosts]) ||
+        isTrackerHost(url, [...TRACKER_HOSTS, ...settings.extraTrackerHosts])
+
+    return resolvable ? null : "unlisted"
+}
+
 /**
- * Segue os redirecionamentos de um link encurtado ou de domínio próprio de afiliado e devolve o destino final
+ * Segue os redirecionamentos de encurtadores e domínios próprios de grupos conhecidos (parando nas lojas) e devolve o destino final
  * e a cadeia percorrida. Lança `LinkResolverError` (com a cadeia parcial em `chain`) quando falha.
  */
 export async function resolveLink(input: string, options: LinkResolverOptions = {}): Promise<ResolvedLink> {
@@ -183,17 +201,29 @@ export async function resolveLink(input: string, options: LinkResolverOptions = 
                 // o destino útil é a página que originou a ponte HTML, não um erro.
                 const bridge = chain.findLast((hop) => hop.via === "html")
 
-                if (bridge) return { originalUrl: input, finalUrl: bridge.url, status: bridge.status, redirects, chain }
+                if (bridge)
+                    return {
+                        originalUrl: input,
+                        finalUrl: bridge.url,
+                        status: bridge.status,
+                        stoppedAt: "end",
+                        redirects,
+                        chain,
+                    }
 
                 throw new LinkResolverError("REDIRECT_LOOP", `Loop de redirecionamento em ${key}`, chain)
             }
 
             visited.add(key)
 
-            if (settings.stopWhen?.(current)) {
+            // Só requisita encurtadores/domínios de grupos e rastreadores conhecidos: lojas (e qualquer host
+            // desconhecido) terminam a resolução com o URL intacto, sem seguir os redirecionamentos da própria loja.
+            const stoppedAt = stopReason(current, settings)
+
+            if (stoppedAt) {
                 chain.push({ url: key, status: null, via: "final" })
 
-                return { originalUrl: input, finalUrl: key, status: null, redirects, chain }
+                return { originalUrl: input, finalUrl: key, status: null, stoppedAt, redirects, chain }
             }
 
             const hop = await requestHop(current, settings, deadline)
@@ -202,7 +232,7 @@ export async function resolveLink(input: string, options: LinkResolverOptions = 
             if (next === null) {
                 chain.push({ url: key, status: hop.status, via: "final" })
 
-                return { originalUrl: input, finalUrl: key, status: hop.status, redirects, chain }
+                return { originalUrl: input, finalUrl: key, status: hop.status, stoppedAt: "end", redirects, chain }
             }
 
             chain.push({ url: key, status: hop.status, via: hop.location !== null ? "http" : "html" })
