@@ -19,38 +19,63 @@ Requer Node.js 18 ou superior.
 
 ## Como usar
 
-```typescript
-import { resolveLink } from "@afilimax/link-resolver"
+Encurtador ou domínio de grupo: segue os redirecionamentos e para na loja.
 
+```typescript
+import { resolveLink, tryResolveLink } from "@afilimax/link-resolver"
+
+const result = await resolveLink("https://cutt.ly/nw2mLlOE")
+
+result.originalUrl // "https://cutt.ly/nw2mLlOE"
+result.finalUrl // "https://www.kabum.com.br/produto/520724/...?aw_affid=...&awc=..." (URL da loja, intacto)
+result.stoppedAt // "store"  (também: "end" | "unlisted" | "custom")
+result.status // null: a loja não foi requisitada
+result.redirects // 2
+result.chain // cutt.ly (301, "http") → www.awin1.com (302, "http") → loja (status null, "final")
+```
+
+Link de loja já fornecido (Amazon, Mercado Livre, Shopee, Shein...): volta intacto, sem nenhuma requisição.
+
+```typescript
 const result = await resolveLink("https://amzn.to/3Vq840u")
 
-result.finalUrl // "https://www.kabum.com.br/produto/520724/...?aw_affid=...&awc=..."
-result.stoppedAt // "store"  (também: "end" | "unlisted" | "custom")
-result.redirects // 3
-result.chain // [{ url: "https://cutt.ly/...", status: 301, via: "http" }, { url: "https://www.awin1.com/...", ... }, { url: <loja>, status: null, via: "final" }]
+result.finalUrl // "https://amzn.to/3Vq840u"
+result.stoppedAt // "store"
+result.status // null
+result.redirects // 0
+result.chain // [{ url: "https://amzn.to/3Vq840u", status: null, via: "final" }]
 ```
 
 O que é requisitado: apenas `REDIRECT_HOSTS` (encurtadores e domínios de grupos) e `TRACKER_HOSTS` (redes de afiliados no meio da cadeia, como `awin1.com`). Qualquer outro host termina a resolução sem requisição: `stoppedAt: "store"` para lojas conhecidas (`STORE_HOSTS`) e `"unlisted"` para hosts desconhecidos.
 
-`resolveLink` lança `LinkResolverError` quando falha; o erro traz `code` e a cadeia já percorrida em `chain`. Para não lançar, use `tryResolveLink` (retorna `{ ok, result | error }`). Para vários links, `resolveLinks(urls, { concurrency })`. Para fixar as opções, `createLinkResolver(options)`.
+`resolveLink` lança `LinkResolverError` quando falha; o erro traz `code` e a cadeia já percorrida em `chain`. Para não lançar, use `tryResolveLink`, que devolve `{ ok: true, url, result }` ou `{ ok: false, url, error }`:
+
+```typescript
+const outcome = await tryResolveLink(link)
+
+if (outcome.ok) console.log(outcome.result.finalUrl)
+else console.error(outcome.error.message)
+```
+
+Para vários links, `resolveLinks(urls, { concurrency })` devolve uma lista de `ResolveOutcome` na mesma ordem das entradas (nunca lança). Para fixar as opções, `createLinkResolver(options)` (`resolve`, `tryResolve` e `resolveMany(urls, concurrency?)`).
 
 Domínio novo de um grupo ou encurtador? Adicione sem esperar uma versão: `resolveLink(link, { extraHosts: ["meugrupo.link"] })` (e `extraTrackerHosts` para redes de afiliados). `isRedirectHost`, `isTrackerHost` e `isStoreHost` expõem as mesmas listas.
 
 ## Opções
 
-| Opção                  | Padrão       | Descrição                                                                          |
-| ---------------------- | ------------ | ---------------------------------------------------------------------------------- |
-| `maxRedirects`         | `10`         | Máximo de redirecionamentos seguidos.                                              |
-| `timeoutMs`            | `8000`       | Tempo máximo de cada requisição.                                                   |
-| `totalTimeoutMs`       | `20000`      | Tempo máximo da resolução inteira.                                                 |
-| `followHtmlRedirects`  | `true`       | Segue `meta refresh` e JavaScript de páginas intersticiais minúsculas.             |
-| `extraHosts`           | `[]`         | Encurtadores/domínios de grupos adicionais a resolver.                             |
-| `extraTrackerHosts`    | `[]`         | Rastreadores adicionais atravessados no meio da cadeia.                            |
-| `stopWhen`             | —            | Para sem requisitar o URL quando retorna `true` (`stoppedAt: "custom"`).          |
-| `allowedPorts`         | `[80, 443]`  | Portas permitidas.                                                                 |
-| `allowPrivateNetworks` | `false`      | Libera loopback/redes privadas. Mantenha `false` em produção.                      |
-| `userAgent`            | identificado | User-Agent enviado.                                                                |
-| `resolveHost`          | DNS do SO    | Resolução de nomes substituível (testes); a validação segue valendo ao conectar.   |
+| Opção                  | Padrão       | Descrição                                                                        |
+| ---------------------- | ------------ | -------------------------------------------------------------------------------- |
+| `maxRedirects`         | `10`         | Máximo de redirecionamentos seguidos.                                            |
+| `timeoutMs`            | `8000`       | Tempo máximo de cada requisição.                                                 |
+| `totalTimeoutMs`       | `20000`      | Tempo máximo da resolução inteira.                                               |
+| `followHtmlRedirects`  | `true`       | Segue `meta refresh` e JavaScript de páginas intersticiais minúsculas.           |
+| `extraHosts`           | `[]`         | Encurtadores/domínios de grupos adicionais a resolver.                           |
+| `extraTrackerHosts`    | `[]`         | Rastreadores adicionais atravessados no meio da cadeia.                          |
+| `stopWhen`             | —            | Para sem requisitar o URL quando retorna `true` (`stoppedAt: "custom"`).         |
+| `allowedPorts`         | `[80, 443]`  | Portas permitidas.                                                               |
+| `allowPrivateNetworks` | `false`      | Libera loopback/redes privadas. Mantenha `false` em produção.                    |
+| `userAgent`            | identificado | User-Agent enviado.                                                              |
+| `resolveHost`          | DNS do SO    | Resolução de nomes substituível (testes); a validação segue valendo ao conectar. |
 
 ## Erros (`LinkResolverError.code`)
 

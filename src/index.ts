@@ -1,5 +1,6 @@
 export * from "./types"
 export * from "./errors"
-export * from "./resolver"
+export { resolveLink, tryResolveLink, resolveLinks, createLinkResolver } from "./resolver"
+export type { LinkResolver } from "./resolver"
 export * from "./known-hosts"
 export { isPrivateAddress } from "./ip.util"
