@@ -5,7 +5,14 @@ import http from "node:http"
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
-import { LinkResolverError, createLinkResolver, resolveLink, resolveLinks, tryResolveLink } from "../src"
+import {
+    LinkResolverError,
+    STORE_SHORT_LINK_HOSTS,
+    createLinkResolver,
+    resolveLink,
+    resolveLinks,
+    tryResolveLink,
+} from "../src"
 import { createGuardedLookup } from "../src/resolver"
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void
@@ -508,5 +515,110 @@ describe("resolveLink — só encurtadores/domínios de grupos; para nas lojas",
         const result = await resolveLink(`${base}/ok`, { ...opts(), stopWhen: (url) => url.pathname === "/ok" })
 
         expect(result).toMatchObject({ stoppedAt: "custom", status: null })
+    })
+})
+
+describe("resolveLink — expansão opcional de links curtos de loja", () => {
+    const expand = () => ({ ...local, allowedPorts: [port], expandStoreHosts: [...STORE_SHORT_LINK_HOSTS] })
+    const shopeeProductUrl = () =>
+        `http://shopee.com.br:${port}/Cpu-Cooler-i.770802562.22518969679?gads_t_sig=abc&utm_campaign=x`
+
+    it("expande só o link curto e devolve a loja sem requisitá-la, com todos os parâmetros", async () => {
+        let storeHits = 0
+
+        routes["/Cpu-Cooler-i.770802562.22518969679"] = () => void storeHits++
+        routes["/curta"] = redirect(shopeeProductUrl(), 301)
+
+        const result = await resolveLink(`http://s.shopee.com.br:${port}/curta`, expand())
+
+        expect(result).toMatchObject({ finalUrl: shopeeProductUrl(), status: null, stoppedAt: "store", redirects: 1 })
+        expect(result.chain.map((hop) => [new URL(hop.url).hostname, hop.status, hop.via])).toEqual([
+            ["s.shopee.com.br", 301, "http"],
+            ["shopee.com.br", null, "final"],
+        ])
+        expect(storeHits).toBe(0)
+    })
+
+    it("sem expandStoreHosts, links curtos de loja continuam intactos e sem requisição", async () => {
+        const result = await resolveLink(`http://s.shopee.com.br:${port}/curta`, { ...local, allowedPorts: [port] })
+
+        expect(result).toMatchObject({ stoppedAt: "store", status: null, redirects: 0 })
+    })
+
+    it("limita as expansões (padrão 1) e não segue a página de erro", async () => {
+        let errorHits = 0
+
+        routes["/expirada"] = redirect(`http://shope.ee:${port}/error_page`)
+        routes["/error_page"] = () => void errorHits++
+
+        const one = await resolveLink(`http://s.shopee.com.br:${port}/expirada`, expand())
+
+        expect(one).toMatchObject({ finalUrl: `http://shope.ee:${port}/error_page`, stoppedAt: "store", status: null })
+        expect(errorHits).toBe(0)
+
+        routes["/error_page"] = html("erro")
+
+        const two = await resolveLink(`http://s.shopee.com.br:${port}/expirada`, { ...expand(), maxStoreExpansions: 2 })
+
+        expect(two).toMatchObject({ status: 200, stoppedAt: "end" })
+    })
+
+    it("encurtador de grupo → link curto de loja → produto (uma expansão)", async () => {
+        routes["/grupo"] = redirect(`http://s.shopee.com.br:${port}/curta`)
+
+        const result = await resolveLink(`${base}/grupo`, { ...expand(), extraHosts: ["test"] })
+
+        expect(result).toMatchObject({ finalUrl: shopeeProductUrl(), stoppedAt: "store", redirects: 2 })
+    })
+
+    it("divulgador.magalu.com vai até a loja de destino e para", async () => {
+        const magalu = `http://www.magazinevoce.com.br:${port}/magazinecmdias/impressora/p/23810/`
+
+        routes["/magalu"] = redirect(magalu)
+
+        const result = await resolveLink(`http://divulgador.magalu.com:${port}/magalu`, expand())
+
+        expect(result).toMatchObject({ finalUrl: magalu, stoppedAt: "store", redirects: 1 })
+    })
+
+    it("domínios falsos ou parecidos não são expandidos", async () => {
+        for (const url of [
+            "https://s.shopee.com.br.evil.example/x",
+            "https://evil-shope.ee/x",
+            "https://divulgador.magalu.com.evil.example/x",
+            "https://shopee.com.br.evil.example/x",
+        ]) {
+            const result = await resolveLink(url, {
+                ...expand(),
+                allowedPorts: [443],
+                resolveHost: () => Promise.reject(new Error("rede")),
+            })
+
+            expect(result).toMatchObject({ stoppedAt: "unlisted", status: null })
+        }
+    })
+
+    it("mantém SSRF, falhas e timeouts nas expansões", async () => {
+        const privateDns = { allowedPorts: [port], expandStoreHosts: [...STORE_SHORT_LINK_HOSTS] }
+
+        routes["/interno"] = redirect("http://169.254.169.254/latest/meta-data/")
+        routes["/travada"] = () => undefined
+
+        const viaDns = await resolveLink(`http://s.shopee.com.br:${port}/curta`, {
+            ...privateDns,
+            resolveHost: async () => ["127.0.0.1"],
+        }).catch((error) => error)
+        const internal = await resolveLink(`http://s.shopee.com.br:${port}/interno`, {
+            ...expand(),
+            allowedPorts: [port, 80],
+            allowPrivateNetworks: false,
+        }).catch((error) => error)
+        const timeout = await resolveLink(`http://shope.ee:${port}/travada`, { ...expand(), timeoutMs: 100 }).catch(
+            (error) => error,
+        )
+
+        expect(viaDns.code).toBe("BLOCKED_HOST")
+        expect(internal.code).toBe("BLOCKED_HOST")
+        expect(timeout.code).toBe("TIMEOUT")
     })
 })

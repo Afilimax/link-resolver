@@ -48,6 +48,13 @@ export type LinkResolverOptions = {
     extraHosts?: string[]
     /** Rastreadores adicionais atravessados no meio da cadeia, além de `TRACKER_HOSTS`. */
     extraTrackerHosts?: string[]
+    /**
+     * Links curtos de loja que podem ser requisitados (exceção à regra de nunca requisitar lojas), ex.:
+     * `STORE_SHORT_LINK_HOSTS`. Só o link curto é requisitado: o destino (uma loja) volta sem ser requisitado.
+     */
+    expandStoreHosts?: string[]
+    /** Máximo de links curtos de loja requisitados por resolução (padrão: 1). */
+    maxStoreExpansions?: number
     /** Interrompe sem requisitar o URL quando o predicado retorna true (além de lojas e hosts desconhecidos). */
     stopWhen?: (url: URL) => boolean
     /** Portas permitidas (padrão: 80 e 443). */

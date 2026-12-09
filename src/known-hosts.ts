@@ -85,6 +85,13 @@ export const STORE_HOSTS: readonly string[] = [
     "patoloco.com.br",
 ]
 
+/**
+ * Links curtos de afiliados nas lojas que o Afilimax converte, mas cujo provider precisa do URL de produto:
+ * Shopee (`s.shopee.com.br`, `shope.ee`) e Magalu (`divulgador.magalu.com`). Passe em `expandStoreHosts` para
+ * resolver só esse salto; a página da loja de destino não é requisitada.
+ */
+export const STORE_SHORT_LINK_HOSTS: readonly string[] = ["s.shopee.com.br", "shope.ee", "divulgador.magalu.com"]
+
 const matchesHost = (hostname: string, host: string) => hostname === host || hostname.endsWith(`.${host}`)
 
 const hostOf = (url: string | URL): string | null => {
@@ -113,5 +120,10 @@ export function isTrackerHost(url: string | URL, hosts: readonly string[] = TRAC
 
 /** True quando o URL é de uma loja (ou link curto de loja) conhecida. */
 export function isStoreHost(url: string | URL, hosts: readonly string[] = STORE_HOSTS): boolean {
+    return inList(url, hosts)
+}
+
+/** True quando o URL é um link curto de loja de `STORE_SHORT_LINK_HOSTS`. */
+export function isStoreShortLink(url: string | URL, hosts: readonly string[] = STORE_SHORT_LINK_HOSTS): boolean {
     return inList(url, hosts)
 }
