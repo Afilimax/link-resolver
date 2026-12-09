@@ -1,6 +1,6 @@
 {
   "name": "@afilimax/link-resolver",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Resolve links encurtados e domínios próprios de afiliados seguindo redirects, com limites e proteção contra SSRF.",
   "type": "commonjs",
   "main": "./dist/index.js",

@@ -59,23 +59,27 @@ else console.error(outcome.error.message)
 
 Para vários links, `resolveLinks(urls, { concurrency })` devolve uma lista de `ResolveOutcome` na mesma ordem das entradas (nunca lança). Para fixar as opções, `createLinkResolver(options)` (`resolve`, `tryResolve` e `resolveMany(urls, concurrency?)`).
 
+**Exceção opcional: links curtos de loja.** Por padrão lojas nunca são requisitadas. Quando o produto exige o URL final da loja (o provider da Shopee e o da Magalu precisam do URL de produto), passe `expandStoreHosts: [...STORE_SHORT_LINK_HOSTS]` (`s.shopee.com.br`, `shope.ee`, `divulgador.magalu.com`): a biblioteca requisita **apenas esse link curto**, lê o `Location` e devolve o URL da loja de destino (com todos os parâmetros) sem requisitá-lo. Nas amostras: `s.shopee.com.br` → `shopee.com.br/<produto>-i.<loja>.<item>`; `shope.ee` → `shopee.com.br/universal-link/<produto>-i.<loja>.<item>`; `divulgador.magalu.com` → `magazinevoce.com.br/<loja>/<produto>/p/<id>/` ou `magazineluiza.com.br/<produto>/divulgador/oferta/<id>/...`. O destino pode ser página que não é de produto (campanha `/m/...`, carteira de cupons, `error_page` de link expirado): **valide o destino** antes de usar.
+
 Domínio novo de um grupo ou encurtador? Adicione sem esperar uma versão: `resolveLink(link, { extraHosts: ["meugrupo.link"] })` (e `extraTrackerHosts` para redes de afiliados). `isRedirectHost`, `isTrackerHost` e `isStoreHost` expõem as mesmas listas.
 
 ## Opções
 
-| Opção                  | Padrão       | Descrição                                                                        |
-| ---------------------- | ------------ | -------------------------------------------------------------------------------- |
-| `maxRedirects`         | `10`         | Máximo de redirecionamentos seguidos.                                            |
-| `timeoutMs`            | `8000`       | Tempo máximo de cada requisição.                                                 |
-| `totalTimeoutMs`       | `20000`      | Tempo máximo da resolução inteira.                                               |
-| `followHtmlRedirects`  | `true`       | Segue `meta refresh` e JavaScript de páginas intersticiais minúsculas.           |
-| `extraHosts`           | `[]`         | Encurtadores/domínios de grupos adicionais a resolver.                           |
-| `extraTrackerHosts`    | `[]`         | Rastreadores adicionais atravessados no meio da cadeia.                          |
-| `stopWhen`             | —            | Para sem requisitar o URL quando retorna `true` (`stoppedAt: "custom"`).         |
-| `allowedPorts`         | `[80, 443]`  | Portas permitidas.                                                               |
-| `allowPrivateNetworks` | `false`      | Libera loopback/redes privadas. Mantenha `false` em produção.                    |
-| `userAgent`            | identificado | User-Agent enviado.                                                              |
-| `resolveHost`          | DNS do SO    | Resolução de nomes substituível (testes); a validação segue valendo ao conectar. |
+| Opção                  | Padrão       | Descrição                                                                                                                                               |
+| ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxRedirects`         | `10`         | Máximo de redirecionamentos seguidos.                                                                                                                   |
+| `timeoutMs`            | `8000`       | Tempo máximo de cada requisição.                                                                                                                        |
+| `totalTimeoutMs`       | `20000`      | Tempo máximo da resolução inteira.                                                                                                                      |
+| `followHtmlRedirects`  | `true`       | Segue `meta refresh` e JavaScript de páginas intersticiais minúsculas.                                                                                  |
+| `extraHosts`           | `[]`         | Encurtadores/domínios de grupos adicionais a resolver.                                                                                                  |
+| `extraTrackerHosts`    | `[]`         | Rastreadores adicionais atravessados no meio da cadeia.                                                                                                 |
+| `expandStoreHosts`     | `[]`         | Links curtos de loja que podem ser requisitados (ex.: `STORE_SHORT_LINK_HOSTS`). Só o link curto é requisitado; a loja de destino volta sem requisição. |
+| `maxStoreExpansions`   | `1`          | Máximo de links curtos de loja requisitados por resolução.                                                                                              |
+| `stopWhen`             | —            | Para sem requisitar o URL quando retorna `true` (`stoppedAt: "custom"`).                                                                                |
+| `allowedPorts`         | `[80, 443]`  | Portas permitidas.                                                                                                                                      |
+| `allowPrivateNetworks` | `false`      | Libera loopback/redes privadas. Mantenha `false` em produção.                                                                                           |
+| `userAgent`            | identificado | User-Agent enviado.                                                                                                                                     |
+| `resolveHost`          | DNS do SO    | Resolução de nomes substituível (testes); a validação segue valendo ao conectar.                                                                        |
 
 ## Erros (`LinkResolverError.code`)
 

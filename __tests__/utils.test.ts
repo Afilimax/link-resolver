@@ -7,6 +7,8 @@ import {
     isPrivateAddress,
     isRedirectHost,
     isStoreHost,
+    isStoreShortLink,
+    STORE_SHORT_LINK_HOSTS,
     isTrackerHost,
 } from "../src"
 import { extractHtmlRedirect } from "../src/html-redirect.util"
@@ -93,8 +95,20 @@ describe("isRedirectHost", () => {
         expect(isTrackerHost("https://www.kabum.com.br/")).toBe(false)
     })
 
+    it("isStoreShortLink reconhece só os links curtos de loja autorizados", () => {
+        expect(isStoreShortLink("https://s.shopee.com.br/20ZfjIhvHR")).toBe(true)
+        expect(isStoreShortLink("https://shope.ee/3pzwq5eCPo")).toBe(true)
+        expect(isStoreShortLink("https://divulgador.magalu.com/TBtfg7pz")).toBe(true)
+        expect(isStoreShortLink("https://shopee.com.br/produto-i.1.2")).toBe(false)
+        expect(isStoreShortLink("https://amzn.to/x")).toBe(false)
+        expect(isStoreShortLink("https://evil-shope.ee/x")).toBe(false)
+        expect(isStoreShortLink("https://s.shopee.com.br.evil.example/x")).toBe(false)
+        expect(isStoreShortLink("não é url")).toBe(false)
+    })
+
     it("lista só hostnames em minúsculas, sem esquema nem caminho", () => {
-        for (const host of [...REDIRECT_HOSTS, ...TRACKER_HOSTS, ...STORE_HOSTS]) expect(host).toMatch(/^[a-z0-9.-]+$/)
+        for (const host of [...REDIRECT_HOSTS, ...TRACKER_HOSTS, ...STORE_HOSTS, ...STORE_SHORT_LINK_HOSTS])
+            expect(host).toMatch(/^[a-z0-9.-]+$/)
     })
 })
 

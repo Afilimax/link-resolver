@@ -30,6 +30,8 @@ const withDefaults = (options: LinkResolverOptions): Settings => ({
     followHtmlRedirects: options.followHtmlRedirects ?? true,
     extraHosts: options.extraHosts ?? [],
     extraTrackerHosts: options.extraTrackerHosts ?? [],
+    expandStoreHosts: options.expandStoreHosts ?? [],
+    maxStoreExpansions: options.maxStoreExpansions ?? 1,
     stopWhen: options.stopWhen,
     allowedPorts: options.allowedPorts ?? [80, 443],
     allowPrivateNetworks: options.allowPrivateNetworks ?? false,
@@ -165,8 +167,14 @@ function parseUrl(raw: string, base?: string): URL {
     }
 }
 
-function stopReason(url: URL, settings: Settings): "store" | "unlisted" | "custom" | null {
+function isExpandableStoreLink(url: URL, settings: Settings, storeExpansions: number) {
+    return storeExpansions < settings.maxStoreExpansions && isRedirectHost(url, settings.expandStoreHosts)
+}
+
+function stopReason(url: URL, settings: Settings, storeExpansions: number): "store" | "unlisted" | "custom" | null {
     if (settings.stopWhen?.(url)) return "custom"
+
+    if (isExpandableStoreLink(url, settings, storeExpansions)) return null
 
     if (isStoreHost(url)) return "store"
 
@@ -189,6 +197,7 @@ export async function resolveLink(input: string, options: LinkResolverOptions = 
 
     let current = parseUrl(input)
     let redirects = 0
+    let storeExpansions = 0
 
     for (;;) {
         try {
@@ -218,13 +227,15 @@ export async function resolveLink(input: string, options: LinkResolverOptions = 
 
             // Só requisita encurtadores/domínios de grupos e rastreadores conhecidos: lojas (e qualquer host
             // desconhecido) terminam a resolução com o URL intacto, sem seguir os redirecionamentos da própria loja.
-            const stoppedAt = stopReason(current, settings)
+            const stoppedAt = stopReason(current, settings, storeExpansions)
 
             if (stoppedAt) {
                 chain.push({ url: key, status: null, via: "final" })
 
                 return { originalUrl: input, finalUrl: key, status: null, stoppedAt, redirects, chain }
             }
+
+            if (isExpandableStoreLink(current, settings, storeExpansions)) storeExpansions += 1
 
             const hop = await requestHop(current, settings, deadline)
             const next = hop.location ?? (hop.body !== null ? extractHtmlRedirect(hop.body, hop.complete) : null)
